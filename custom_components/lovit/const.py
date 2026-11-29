@@ -10,7 +10,8 @@ LOGGER = logging.getLogger(__package__)
 #: Base URL of the Lovit personal cabinet.
 BASE_URL = "https://lk.lovit.ru"
 LOGIN_PATH = "/login"
-USER_INFO_PATH = "/api/user/info"
+AUTH_PATH = "/api/auth/login"
+PROFILE_PATH = "/api/profile/home"
 
 CONF_LOGIN = "login"
 CONF_SCAN_INTERVAL = "scan_interval"

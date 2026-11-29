@@ -18,8 +18,7 @@ LovitConfigEntry = ConfigEntry[LovitCoordinator]
 
 async def async_setup_entry(hass: HomeAssistant, entry: LovitConfigEntry) -> bool:
     """Set up Lovit from a config entry."""
-    # A dedicated session is required: the cookie jar holds the authenticated
-    # session of this particular account and must not be shared with others.
+    # Keep the HTTP session and its lifecycle scoped to this config entry.
     session = async_create_clientsession(hass)
     client = LovitClient(
         session,

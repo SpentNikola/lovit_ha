@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_LOGIN, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
+from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
 
 if TYPE_CHECKING:
     from . import LovitConfigEntry
@@ -15,32 +15,20 @@ if TYPE_CHECKING:
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: LovitConfigEntry
 ) -> dict[str, Any]:
-    """Return diagnostics for a Lovit config entry.
-
-    The API password is never stored in the account snapshot, so the dumped
-    data can be shared when reporting an issue.
-    """
+    """Report which account fields are available without exposing their values."""
     data = entry.runtime_data.data
     account: dict[str, Any] = {}
     if data is not None:
         account = {
-            "login": data.login,
-            "balance": data.balance,
-            "payment": data.payment,
-            "days_to_off": data.days_to_off,
-            "paid_till": (
-                data.paid_till.isoformat() if data.paid_till is not None else None
-            ),
+            "has_contract": data.login is not None,
+            "has_balance": data.balance is not None,
+            "has_payment": data.payment is not None,
+            "has_paid_till": data.paid_till is not None,
             "paid_till_type": data.paid_till_type,
-            "frozen": data.frozen,
-            "ip": data.ip,
-            "subscriptions": [sub.raw for sub in data.subscriptions],
-            "raw": data.raw,
         }
 
     return {
         "entry": {
-            "login": entry.data[CONF_LOGIN],
             "scan_interval": entry.options.get(
                 CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
             ),

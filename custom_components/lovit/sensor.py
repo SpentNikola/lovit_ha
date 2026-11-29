@@ -30,7 +30,7 @@ class LovitSensorEntityDescription(SensorEntityDescription):
     """Describes a Lovit sensor and how its value is derived."""
 
     value_fn: Callable[[LovitAccountData], float | int | date | None]
-    attributes_fn: Callable[[LovitAccountData], dict[str, Any]] | None = None
+    attributes_fn: Callable[[LovitAccountData], dict[str, Any] | None] | None = None
 
 
 SENSORS: tuple[LovitSensorEntityDescription, ...] = (
@@ -50,8 +50,6 @@ SENSORS: tuple[LovitSensorEntityDescription, ...] = (
             ),
             "paid_till_type": data.paid_till_type,
             "frozen": data.frozen,
-            "ip": data.ip,
-            "subscriptions": [sub.raw for sub in data.subscriptions],
         },
     ),
     LovitSensorEntityDescription(

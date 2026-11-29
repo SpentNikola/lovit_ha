@@ -1,22 +1,18 @@
 # Lovit для Home Assistant
 
 Кастомная интеграция Home Assistant, которая показывает **баланс лицевого счёта** интернет-провайдера
-[Lovit](https://lk.lovit.ru) и следит за состоянием подписки: абонентская плата, дни до отключения,
-данные подключений.
+[Lovit](https://lk.lovit.ru), стоимость тарифа и прогнозную дату отключения.
 
-Интеграция работает с тем же API, что и веб-личный кабинет `lk.lovit.ru/api/user/info`, поэтому
-отдельный токен или настройки в кабинете не нужны — достаточно логина и пароля.
+Интеграция читает профиль через `lk.lovit.ru/api/profile/home`. Для настройки достаточно
+логина и пароля от личного кабинета.
 
 ## Возможности
 
 - Сенсор баланса (`sensor.*_balance`) в рублях с device class `monetary` — его можно вывести
   на Lovelace и использовать в автоматизациях, в том числе «низкий баланс».
-- Сенсор абонентской платы (`payment`) и сенсор «дней до отключения» (`days_to_off`).
+- Сенсор абонентской платы (`payment`) показывает стоимость тарифа.
 - Сенсор «оплачено до» (`paid_till`) с типом `date`: дата, до которой действует оплата
   (в атрибуте `type` — как она получена, например `estimated`).
-- Бинарный сенсор «Заморозка услуги» (`frozen`): включён, когда услуга заморожена.
-- В атрибутах баланса — `payment`, `days_to_off`, `ip` и список подключений (`subscriptions`)
-  с тарифом, типом и датой старта.
 - Автоматическая повторная авторизация при истечении сессии.
 - Поток повторной авторизации (reauth), если пароль в кабинете сменили.
 - Настраиваемый интервал опроса (5–1440 минут, по умолчанию 15).
@@ -84,45 +80,26 @@
 | `sensor.lovit_<account>_balance` | Текущий баланс лицевого счёта | ₽ |
 | `sensor.lovit_<account>_payment` | Абонентская плата | ₽ |
 | `sensor.lovit_<account>_paid_till` | Дата, до которой оплачен счёт | дата |
-| `sensor.lovit_<account>_days_to_off` | Дней до отключения (значение API `days_to_off`) | д |
-| `binary_sensor.lovit_<account>_service_frozen` | Услуга заморожена (значение API `frozen`) | вкл/выкл |
+| `sensor.lovit_<account>_days_to_off` | Сохранён для совместимости, состояние `unknown` | д |
+| `binary_sensor.lovit_<account>_service_frozen` | Сохранён для совместимости, состояние `unknown` | вкл/выкл |
 
 Атрибуты сенсора баланса:
 
 ```yaml
 payment: 1100
-days_to_off: 0
 paid_till: "2026-11-22"
 paid_till_type: estimated
-frozen: false
-ip: 95.x.x.97
-subscriptions:
-  - sub_id: ""
-    mobile_no: ":c9:bf:ed"
-    status: "0"
-    desk: XL
-    type: DHCP
-    tariff_id: 162
-    sub_tarif_started: "2025-02-25 23:50:00"
-    mod_serv: 1
 ```
 
-> Значение `days_to_off` отдаётся провайдером как есть. У активных договоров с положительным
-> балансом оно часто равно `0` — это нормально и не означает скорое отключение.
-
-> `paid_till.type = estimated` означает, что дата рассчитана провайдером (прогноз по балансу
-> и абонентской плате), а не подтверждена конкретным платежом. Значение выводится в атрибуте
-> `type` сенсора `paid_till`.
-
-> `frozen: true` — услуга заморожена провайдером; `binary_sensor.*_service_frozen` при этом включён.
-> После разморозки сенсор выключается автоматически при следующем обновлении.
+> `paid_till` соответствует прогнозной дате отключения. Атрибут `type` сенсора содержит `estimated`.
+>
+> Для `days_to_off`, `frozen`, IP и списка подключений в новом профиле пока нет подтверждённых
+> аналогов. Сущности `days_to_off` и `frozen` сохраняют идентификаторы и показывают `unknown`.
 
 ## Опции
 
 **Настройки интеграции → Настроить**: интервал обновления в минутах (5–1440, по умолчанию 15).
-Сессия личного кабинета «скользящая» и продлевается при каждом запросе, поэтому частый опрос
-не создаёт лишних авторизаций. Слишком маленький интервал не нужен — баланс меняется редко,
-а на API действует ограничение примерно 150 запросов в минуту.
+При истечении токена интеграция автоматически повторяет вход.
 
 ## Примеры использования
 
@@ -131,40 +108,104 @@ subscriptions:
 ```yaml
 automation:
   - alias: "Lovit: низкий баланс"
-    trigger:
-      - platform: numeric_state
-        entity_id: sensor.lovit_1281217_balance
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.lovit_1234567_balance
         below: 300
         for: "02:00:00"
-    action:
-      - service: notify.mobile_app_phone
+    actions:
+      - action: notify.mobile_app_phone
         data:
           title: "Lovit: баланс на исходе"
           message: >
-            Баланс {{ states('sensor.lovit_1281217_balance') }} ₽,
-            абонентская плата {{ state_attr('sensor.lovit_1281217_balance', 'payment') }} ₽.
+            Баланс {{ states('sensor.lovit_1234567_balance') }} ₽,
+            абонентская плата {{ state_attr('sensor.lovit_1234567_balance', 'payment') }} ₽.
 ```
 
-### Напоминание об оплате
+### Напоминание об оплате за 2 дня
+
+Готовый файл: [examples/automation_payment_reminder.yaml](<examples/automation_payment_reminder.yaml>).
 
 ```yaml
 automation:
-  - alias: "Lovit: напоминание об оплате"
-    trigger:
-      - platform: time
+  - alias: "Lovit: оплата заканчивается через 2 дня"
+    triggers:
+      - trigger: time
         at: "10:00:00"
-    condition:
+      - trigger: homeassistant
+        event: start
+    conditions:
       - condition: template
         value_template: >-
-          {{ states('sensor.lovit_1281217_paid_till')
-             == (now() + timedelta(days=3)).date() | string }}
-    action:
-      - service: notify.mobile_app_phone
+          {% set paid_till = states('sensor.lovit_1234567_paid_till') %}
+          {{ paid_till == (now() + timedelta(days=2)).date() | string }}
+    actions:
+      - action: notify.mobile_app_phone
         data:
-          message: >
-            Оплата Lovit действует до {{ states('sensor.lovit_1281217_paid_till') }}.
-            Баланс: {{ states('sensor.lovit_1281217_balance') }} ₽.
+          title: "Lovit: оплата заканчивается"
+          message: >-
+            {%- set paid_till = states('sensor.lovit_1234567_paid_till') -%}
+            {%- set paid_till_date = strptime(paid_till, '%Y-%m-%d', none) -%}
+            Оплата интернета действует до
+            {{ paid_till_date.strftime('%d.%m.%Y') if paid_till_date else paid_till }}
+            — осталось 2 дня.
+            Баланс: {{ states('sensor.lovit_1234567_balance') }} ₽.
+    mode: single
 ```
+
+Сенсор `paid_till` — дата (`device_class: date`, значение `datetime.date`), но состояние
+любой сущности в Home Assistant хранится строкой, поэтому в шаблонах она приходит как
+`"2026-11-24"`. В примерах используется `strptime(paid_till, '%Y-%m-%d')`, который сразу
+возвращает `datetime`; `as_datetime()` на дату без времени возвращает `None`.
+
+Условие сравнивает дату сенсора с датой «через 2 дня», поэтому напоминание приходит ровно
+за два дня до окончания оплаты, а не каждый день. Триггер `homeassistant start` нужен, чтобы
+не пропустить напоминание, если Home Assistant был выключен в 10:00 (при перезапуске в этот
+же день уведомление может прийти повторно — это ожидаемо). Мобильное приложение можно
+заменить на `persistent_notification.create` — вариант есть в файле примера.
+
+### Карточка «Оплата Lovit»
+
+Готовый файл: [examples/card_lovit_payment.yaml](<examples/card_lovit_payment.yaml>) —
+вставьте его в Lovelace через «Добавить карточку → вручную». Карточка показывает дату оплаты
+и баланс; когда до окончания остаётся 2 дня или меньше (или оплата уже просрочена), заголовок
+меняется на предупреждение.
+
+```yaml
+type: markdown
+title: Lovit — оплата
+content: |
+  {% set paid_till = states('sensor.lovit_1234567_paid_till') %}
+  {% set balance = states('sensor.lovit_1234567_balance') %}
+  {% set paid_till_date = strptime(paid_till, '%Y-%m-%d', none) %}
+  {% if paid_till_date is none %}
+  ⚠️ Нет данных об оплате. Баланс: **{{ balance }} ₽**
+  {% else %}
+  {% set days_left = (paid_till_date.date() - now().date()).days %}
+  {% if days_left < 0 %}
+  ## ⛔ Оплата просрочена
+
+  Оплата закончилась **{{ paid_till_date.strftime('%d.%m.%Y') }}** ({{ -days_left }} дн. назад).
+  {% elif days_left == 0 %}
+  ## ⚠️ Оплата заканчивается сегодня
+
+  Последний день оплаты — **{{ paid_till_date.strftime('%d.%m.%Y') }}**.
+  {% elif days_left <= 2 %}
+  ## ⚠️ Оплата заканчивается через {{ days_left }} {{ 'день' if days_left == 1 else 'дня' }}
+
+  Оплачено до **{{ paid_till_date.strftime('%d.%m.%Y') }}**.
+  {% else %}
+  ## ✅ Оплачено до {{ paid_till_date.strftime('%d.%m.%Y') }}
+
+  Осталось {{ days_left }} дн.
+  {% endif %}
+
+  Баланс: **{{ balance }} ₽**
+  {% endif %}
+```
+
+Сама карточка уведомлений не отправляет — за оповещение отвечает автоматизация выше,
+а карточка визуально подсвечивает приближение даты оплаты.
 
 ### Датчик на панель
 
@@ -172,29 +213,22 @@ automation:
 type: entities
 title: Интернет Lovit
 entities:
-  - entity: sensor.lovit_1281217_balance
+  - entity: sensor.lovit_1234567_balance
     name: Баланс
-  - entity: sensor.lovit_1281217_payment
+  - entity: sensor.lovit_1234567_payment
     name: Абонплата
-  - entity: sensor.lovit_1281217_days_to_off
-    name: Дней до отключения
-  - entity: sensor.lovit_1281217_paid_till
+  - entity: sensor.lovit_1234567_paid_till
     name: Оплачено до
 ```
 
 ## Как это работает
 
-`lk.lovit.ru` — приложение на Laravel с обычной сессионной аутентификацией. Интеграция
-повторяет путь браузера:
+1. Интеграция отправляет логин и пароль в `POST /api/auth/login` и получает токен.
+2. `GET /api/profile/home` с этим токеном возвращает профиль основного договора.
+3. Если токен истёк, интеграция входит повторно. Если Lovit отклоняет логин или пароль,
+   Home Assistant предлагает обновить учётные данные.
 
-1. `GET https://lk.lovit.ru/login` — забирается скрытое поле `_token` (CSRF) и cookie сессии;
-2. `POST https://lk.lovit.ru/login` с полями `_token`, `login`, `password` — Laravel отвечает
-   редиректом и устанавливает аутентифицированную cookie;
-3. `GET https://lk.lovit.ru/api/user/info` с этой cookie — возвращает JSON с балансом.
-
-Cookie хранятся только в памяти Home Assistant и создаются заново при каждом старте. Если сессия
-истекла, интеграция входит повторно; если провайдер отклоняет пароль — запускается поток
-повторной авторизации с уведомлением в интерфейсе.
+Токен хранится в памяти Home Assistant.
 
 ## Отладка
 
@@ -216,7 +250,7 @@ logger:
 | --- | --- |
 | `invalid_auth` при настройке | Неверный логин/пароль, либо вход в кабинет требует подтверждения по SMS. Проверьте вход на `lk.lovit.ru` в браузере. |
 | `cannot_connect` | Нет доступа к `lk.lovit.ru` из контейнера/хоста Home Assistant (DNS, файрвол, блокировка по геолокации). |
-| Сенсоры `unknown` после обновления | API изменил формат ответа — включите debug-лог и создайте issue с фрагментом ответа. |
+| Сенсоры `unknown` после обновления | API изменил формат ответа — приложите диагностику интеграции к issue. |
 | Сущности не появились | Проверьте, что папка называется именно `lovit`, и перезапустите Home Assistant. |
 
 ## Ограничения и дисклеймер

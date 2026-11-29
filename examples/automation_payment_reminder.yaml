@@ -1,0 +1,45 @@
+# Напоминание за 2 дня до окончания оплаты.
+#
+# Замените:
+#   sensor.lovit_1234567_paid_till — на свой сенсор даты оплаты;
+#   notify.mobile_app_phone        — на свой сервис уведомлений.
+#
+# Условие сравнивает дату сенсора с датой «через 2 дня», поэтому срабатывает
+# ровно один день — за два дня до окончания оплаты. Триггер запускается в
+# 10:00, а также при старте Home Assistant, чтобы не пропустить напоминание
+# после перезагрузки (если HA перезапускали в этот день — уведомление может
+# прийти повторно, это ожидаемо).
+alias: "Lovit: оплата заканчивается через 2 дня"
+description: "Напоминает за 2 дня до даты paid_till из интеграции Lovit."
+triggers:
+  - trigger: time
+    at: "10:00:00"
+  - trigger: homeassistant
+    event: start
+conditions:
+  - condition: template
+    value_template: >-
+      {% set paid_till = states('sensor.lovit_1234567_paid_till') %}
+      {{ paid_till == (now() + timedelta(days=2)).date() | string }}
+actions:
+  - action: notify.mobile_app_phone
+    data:
+      title: "Lovit: оплата заканчивается"
+      message: >-
+        {%- set paid_till = states('sensor.lovit_1234567_paid_till') -%}
+        {%- set paid_till_date = strptime(paid_till, '%Y-%m-%d', none) -%}
+        Оплата интернета действует до
+        {{ paid_till_date.strftime('%d.%m.%Y') if paid_till_date else paid_till }}
+        — осталось 2 дня.
+        Баланс: {{ states('sensor.lovit_1234567_balance') }} ₽.
+      data:
+        tag: lovit_paid_till
+  # Альтернатива без мобильного приложения — уведомление в интерфейсе HA:
+  # - action: persistent_notification.create
+  #   data:
+  #     title: "Lovit: оплата заканчивается"
+  #     message: >-
+  #       Оплата действует до {{ states('sensor.lovit_1234567_paid_till') }}.
+  #       Баланс: {{ states('sensor.lovit_1234567_balance') }} ₽.
+  #     notification_id: lovit_paid_till
+mode: single
